@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+<title>Stephanie - Merry Christmas</title>
+<style>
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: #000;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  /* สร้างเลเยอร์สำหรับเอฟเฟกต์ (ซ้อนกัน) */
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  #bg      { z-index: 1; }   /* แบ็กกราวด์: ออโรรา + ดาว */
+  #snow    { z-index: 2; }   /* หิมะ */
+  #fx      { z-index: 3; }   /* พลุ + คอนเฟตตี + ซานต้า */
+  #text    { z-index: 4; }   /* ข้อความและประกาย */
+  #ui      { z-index: 5; pointer-events: none; } /* ไฟประดับขอบจอ */
+
+  /* ไฟประดับ (DOM) */
+  .garland {
+    position: fixed; left: 0; right: 0; height: 10px; z-index: 5; pointer-events: none;
+    display: flex; justify-content: space-between;
+    filter: drop-shadow(0 0 6px rgba(255,255,255,0.4));
+  }
+  .top    { top: 0; }
+  .bottom { bottom: 0; }
+  .bulb {
+    width: 16px; height: 16px; border-radius: 50%;
+    margin: 0 1.2vw;
+    animation: twinkle 2.8s infinite ease-in-out;
+    opacity: 0.75;
+  }
+  @keyframes twinkle {
+    0%, 100% { transform: translateY(0) scale(1); filter: brightness(1); }
+    50%      { transform: translateY(2px) scale(1.15); filter: brightness(1.8); }
+  }
+</style>
+</head>
+<body>
+  <!-- Multi-layer canvases -->
+  <canvas id="bg"></canvas>
+  <canvas id="snow"></canvas>
+  <canvas id="fx"></canvas>
+  <canvas id="text"></canvas>
+  <canvas id="ui"></canvas>
+
+  <!-- Garland lights (top & bottom) -->
+  <div class="garland top"></div>
+  <div class="garland bottom"></div>
+
+<script>
+/* ---- Utility & setup ---- */
+const DPR = Math.max(1, Math.floor(window.devicePixelRatio || 1));
+const canvases = ["bg","snow","fx","text","ui"].reduce((acc,id)=>{
+  const c = document.getElementById(id);
+  const ctx = c.getContext("2d");
+  acc[id] = { c, ctx };
+  return acc;
+},{});
+
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  for (const k in canvases) {
+    const { c } = canvases[k];
+    c.width  = w * DPR; c.height = h * DPR;
+    c.style.width  = w + "px"; c.style.height = h + "px";
+  }
+}
+resize();
+window.addEventListener("resize", resize);
+
+/* ---- Garland lights DOM ---- */
+const colors = ["#ff3b3b","#ffd93b","#7cff3b","#3bdeff","#b36bff","#ff7ab3"];
+function makeGarland(rowSelector) {
+  const row = document.querySelector(rowSelector);
+  const count = Math.max(18, Math.floor(window.innerWidth / 40));
+  row.innerHTML = "";
+  for (let i=0;i<count;i++){
+    const b = document.createElement("div");
+    b.className = "bulb";
+    const col = colors[i % colors.length];
+    b.style.background = `radial-gradient(circle at 40% 40%, #fff, ${col} 60%, #0000 70%)`;
+    b.style.boxShadow = `0 0 12px ${col}`;
+    // randomize animation delay
+    b.style.animationDelay = (Math.random()*2.5)+"s";
+    row.appendChild(b);
+  }
+}
+makeGarland(".garland.top");
+makeGarland(".garland.bottom");
+
+/* ---- Starry aurora background ---- */
+const BG = canvases.bg.ctx;
+function aurora(t) {
+  const w = canvases.bg.c.width, h = canvases.bg.c.height;
+  const grd = BG.createLinearGradient(0,0,0,h);
+  const hue = (t*0.02)%360;
+  grd.addColorStop(0, `hsl(${(hue+200)%360}, 70%, 6%)`);
+  grd.addColorStop(0.4, `hsl(${(hue+160)%360}, 80%, 8%)`);
+  grd.addColorStop(0.8, `hsl(${(hue+100)%360}, 70%, 6%)`);
+  BG.fillStyle = grd;
+  BG.fillRect(0,0,w,h);
+
+  // aurora bands
+  BG.globalCompositeOperation = "lighter";
+  for (let i=0;i<3;i++){
+    const band = BG.createLinearGradient(0,0,w,0);
+    band.addColorStop(0, `hsla(${(hue+i*40)%360},80%,60%,0.05)`);
+    band.addColorStop(1, `hsla(${(hue+60+i*40)%360},80%,60%,0.02)`);
+    BG.fillStyle = band;
+    const y = h*0.25 + Math.sin(t*0.0015 + i)*h*0.08;
+    BG.fillRect(0, y, w, h*0.18);
+  }
+  BG.globalCompositeOperation = "source-over";
+}
+
+const stars = Array.from({length: 250}, ()=>({
+  x: Math.random(), y: Math.random(), r: Math.random()*0.9+0.1, tw: Math.random()*2*Math.PI
+}));
+
+function drawStars(t) {
+  const w = canvases.bg.c.width, h = canvases.bg.c.height;
+  BG.save();
+  BG.fillStyle = "#fff";
+  for (const s of stars){
+    const a = 0.6 + Math.sin(t*0.004 + s.tw)*0.4;
+    BG.globalAlpha = a;
+    BG.beginPath();
+    BG.arc(s.x*w, s.y*h*0.7, s.r*DPR, 0, Math.PI*2);
+    BG.fill();
+  }
+  BG.restore();
+}
+
+/* ---- Snowfall ---- */
+const SN = canvases.snow.ctx;
+const snowflakes = Array.from({length: 220}, ()=>({
+  x: Math.random(), y: Math.random(),
+  r: Math.random()*1.8 + 0.4,
+  spd: Math.random()*0.6 + 0.3,
+  sway: Math.random()*2 + 0.5,
+  phase: Math.random()*Math.PI*2
+}));
+
+function drawSnow(t) {
+  const w = canvases.snow.c.width, h = canvases.snow.c.height;
+  SN.clearRect(0,0,w,h);
+  SN.fillStyle = "#ffffff";
+  for (const f of snowflakes){
+    f.phase += 0.01;
+    f.y += f.spd * DPR;
+    f.x += Math.sin(f.phase)*0.2*f.sway;
+    if (f.y*h > h) { f.y = -0.02; f.x = Math.random(); }
+    SN.globalAlpha = 0.75;
+    SN.beginPath();
+    SN.arc(f.x*w, f.y*h, f.r*DPR, 0, Math.PI*2);
+    SN.fill();
+  }
+}
+
+/* ---- Fireworks & confetti ---- */
+const FX = canvases.fx.ctx;
+const bursts = [];
+const confetti = [];
+
+function spawnBurst(x,y,color) {
+  const n = 80 + Math.floor(Math.random()*40);
+  for (let i=0;i<n;i++){
+    const angle = Math.random()*Math.PI*2;
+    const speed = Math.random()*2 + 1.3;
+    bursts.push({
+      x, y, vx: Math.cos(angle)*speed, vy: Math.sin(angle)*speed,
+      life: 1, col: color, size: Math.random()*1.5+0.5
+    });
+  }
+}
+
+function spawnConfetti(x,y) {
+  const n = 120;
+  const cols = colors;
+  for (let i=0;i<n;i++){
+    confetti.push({
+      x: x + (Math.random()-0.5)*80,
+      y: y + (Math.random()-0.5)*30,
+      vy: Math.random()*2+0.5,
+      vx: (Math.random()-0.5)*1.2,
+      rot: Math.random()*Math.PI*2,
+      vr: (Math.random()-0.5)*0.1,
+      w: Math.random()*4+2, h: Math.random()*10+6,
+      col: cols[i%cols.length],
+      life: 1
+    });
+  }
+}
+
+function drawFX() {
+  const w = canvases.fx.c.width, h = canvases.fx.c.height;
+  FX.clearRect(0,0,w,h);
+
+  // Fireworks particles (fade)
+  FX.globalCompositeOperation = "lighter";
+  for (let i=bursts.length-1;i>=0;i--){
+    const p = bursts[i];
+    p.x += p.vx * DPR;
+    p.y += p.vy * DPR;
+    p.vy += 0.008 * DPR;
+    p.life *= 0.985;
+    if (p.life < 0.04 || p.x<0||p.x>w||p.y<0||p.y>h) bursts.splice(i,1);
+    else {
+      FX.globalAlpha = p.life;
+      FX.fillStyle = p.col;
+      FX.beginPath();
+      FX.arc(p.x, p.y, p.size*DPR, 0, Math.PI*2);
+      FX.fill();
+    }
+  }
+  FX.globalCompositeOperation = "source-over";
+
+  // Confetti flakes
+  for (let i=confetti.length-1;i>=0;i--){
+    const c = confetti[i];
+    c.x += c.vx * DPR;
+    c.y += c.vy * DPR;
+    c.vy += 0.005 * DPR;
+    c.rot += c.vr;
+    c.life *= 0.994;
+    if (c.life < 0.05 || c.y>h+40) confetti.splice(i,1);
+    else {
+      FX.save();
+      FX.translate(c.x, c.y);
+      FX.rotate(c.rot);
+      FX.globalAlpha = c.life;
+      FX.fillStyle = c.col;
+      FX.fillRect(-c.w/2, -c.h/2, c.w, c.h);
+      FX.restore();
+    }
+  }
+}
+
+/* ---- Santa silhouette fly-by ---- */
+const santa = {
+  x: -200*DPR, y: 0.18, spd: 0.4*DPR, scale: 0.9*DPR, t: 0
+};
+function drawSanta(t) {
+  const w = canvases.fx.c.width, h = canvases.fx.c.height;
+  santa.t = t;
+  santa.x += santa.spd;
+  if (santa.x > w + 220*DPR) santa.x = -220*DPR;
+
+  const y = h * (santa.y + Math.sin(t*0.002)*0.02);
+  FX.save();
+  FX.translate(santa.x, y);
+  FX.scale(santa.scale, santa.scale);
+  FX.globalAlpha = 0.85;
+
+  // sleigh body
+  FX.fillStyle = "#c71c1c";
+  FX.beginPath();
+  FX.moveTo(0,0); FX.quadraticCurveTo(80,-20,140,0);
+  FX.quadraticCurveTo(120,20,40,26); FX.lineTo(0,12); FX.closePath(); FX.fill();
+
+  // runners
+  FX.strokeStyle = "#ffd93b"; FX.lineWidth = 4;
+  FX.beginPath(); FX.moveTo(10,26); FX.quadraticCurveTo(70,40,150,26); FX.stroke();
+
+  // Santa head
+  FX.fillStyle = "#111";
+  FX.beginPath(); FX.arc(30,-6,8,0,Math.PI*2); FX.fill();
+  FX.fillStyle = "#fff";
+  FX.fillRect(20,-16,20,6); // hat brim
+
+  // reindeer line (simple silhouettes)
+  FX.fillStyle = "#8b6b3b";
+  for (let i=0;i<3;i++){
+    const ox = 170 + i*70;
+    FX.beginPath();
+    FX.ellipse(ox, -4, 14, 8, 0, 0, Math.PI*2); // body
+    FX.fill();
+    FX.fillRect(ox-6, -16, 4, 12); // neck
+    FX.fillRect(ox-8, -20, 12, 4); // head
+  }
+
+  // spark trail
+  FX.globalCompositeOperation = "lighter";
+  for (let i=0;i<6;i++){
+    FX.globalAlpha = 0.6;
+    FX.fillStyle = `hsla(${(t*0.05+i*50)%360},100%,70%,0.6)`;
+    FX.beginPath(); FX.arc(-10 - i*10, 10 + Math.sin(t*0.01+i)*6, 3, 0, Math.PI*2); FX.fill();
+  }
+  FX.globalCompositeOperation = "source-over";
+
+  FX.restore();
+}
+
+/* ---- Neon text "Stephanie" & "Merry Christmas" ---- */
+const TX = canvases.text.ctx;
+
+function drawNeonText(t) {
+  const w = canvases.text.c.width, h = canvases.text.c.height;
+  TX.clearRect(0,0,w,h);
+
+  // "Stephanie"
+  const name = "STEPHANIE";
+  const fontSize = Math.min(w, h) * 0.14;
+  TX.save();
+  TX.textAlign = "center";
+  TX.textBaseline = "middle";
+  TX.translate(w/2, h*0.52);
+
+  // pulsating hue
+  const hue = (t*0.04) % 360;
+  const glow = `hsl(${hue}, 100%, 70%)`;
+
+  // layered glow
+  for (let i=12; i>0; i--){
+    TX.font = `bold ${fontSize}px Poppins, Segoe UI, Arial, sans-serif`;
+    TX.shadowColor = `hsla(${(hue+i*5)%360},100%,60%,${0.06 + i*0.01})`;
+    TX.shadowBlur = 20 + i*6;
+    TX.fillStyle = `hsla(${(hue+i*4)%360},100%,60%,${0.05 + i*0.02})`;
+    TX.fillText(name, 0, 0);
+  }
+  // main fill
+  const grad = TX.createLinearGradient(-fontSize, -fontSize, fontSize, fontSize);
+  grad.addColorStop(0, "#ffffff");
+  grad.addColorStop(0.5, glow);
+  grad.addColorStop(1, "#ffffff");
+  TX.shadowColor = glow; TX.shadowBlur = 40;
+  TX.fillStyle = grad;
+  TX.fillText(name, 0, 0);
+
+  // glitter around name
+  for (let i=0;i<60;i++){
+    TX.save();
+    const ang = Math.random()*Math.PI*2;
+    const rad = fontSize*0.85 + Math.random()*fontSize*0.35;
+    TX.globalAlpha = Math.random()*0.8;
+    TX.fillStyle = `hsla(${(hue+i*6)%360},100%,70%,0.9)`;
+    const x = Math.cos(ang)*rad, y = Math.sin(ang)*rad;
+    TX.translate(x, y);
+    TX.beginPath(); TX.arc(0,0, Math.random()*3+0.5, 0, Math.PI*2); TX.fill();
+    TX.restore();
+  }
+
+  // "Merry Christmas"
+  const msg = "MERRY CHRISTMAS";
+  TX.translate(0, fontSize*0.9);
+  TX.shadowColor = "#ffd93b"; TX.shadowBlur = 20;
+  TX.fillStyle = "#ffd93b";
+  TX.font = `700 ${fontSize*0.42}px "Segoe Script", "Brush Script MT", cursive`;
+  TX.fillText(msg, 0, 0);
+
+  TX.restore();
+}
+
+/* ---- Sparkle overlay ---- */
+const UI = canvases.ui.ctx;
+const sprinkles = Array.from({length: 80}, ()=>({
+  x: Math.random(), y: Math.random(), s: Math.random()*2+0.5, p: Math.random()*Math.PI*2
+}));
+function drawSprinkles(t) {
+  const w = canvases.ui.c.width, h = canvases.ui.c.height;
+  UI.clearRect(0,0,w,h);
+  for (const sp of sprinkles){
+    const a = 0.5 + Math.sin(t*0.006 + sp.p)*0.5;
+    UI.save();
+    UI.globalAlpha = a;
+    UI.translate(sp.x*w, sp.y*h);
+    UI.rotate(sp.p + t*0.0005);
+    UI.fillStyle = `hsla(${(t*0.03)%360},100%,70%,0.9)`;
+    UI.beginPath();
+    UI.moveTo(0, -sp.s*4); UI.lineTo(sp.s, 0);
+    UI.lineTo(0, sp.s*4); UI.lineTo(-sp.s, 0);
+    UI.closePath(); UI.fill();
+    UI.restore();
+  }
+}
+
+/* ---- Timed events ---- */
+let lastBurst = 0;
+function timedEvents(t) {
+  const w = canvases.fx.c.width, h = canvases.fx.c.height;
+  if (t - lastBurst > 1400) {
+    lastBurst = t;
+    const x = Math.random()*w*0.8 + w*0.1;
+    const y = Math.random()*h*0.4 + h*0.1;
+    const col = `hsl(${(t*0.08)%360},100%,60%)`;
+    spawnBurst(x,y,col);
+    if (Math.random() < 0.6) spawnConfetti(w/2, h*0.65);
+  }
+}
+
+/* ---- Main loop ---- */
+let t0 = performance.now();
+function loop(now) {
+  const t = now - t0;
+
+  aurora(t);
+  drawStars(t);
+  drawSnow(t);
+  drawFX();
+  drawSanta(t);
+  drawNeonText(t);
+  drawSprinkles(t);
+  timedEvents(t);
+
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+/* ---- Optional: tap/click to add fireworks (ไม่มีปุ่ม แต่มีลูกเล่น) ---- */
+window.addEventListener("pointerdown", (e)=>{
+  const rect = canvases.fx.c.getBoundingClientRect();
+  const x = (e.clientX - rect.left) * DPR;
+  const y = (e.clientY - rect.top) * DPR;
+  const col = `hsl(${Math.random()*360},100%,60%)`;
+  spawnBurst(x,y,col);
+  spawnConfetti(x,y);
+});
+</script>
+</body>
+</html>
